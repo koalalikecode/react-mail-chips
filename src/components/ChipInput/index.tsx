@@ -1,7 +1,7 @@
-import { KeyboardEventHandler, useEffect, useRef, useState } from "react";
+import { ChangeEvent, ClipboardEvent, KeyboardEvent, useEffect, useRef } from "react";
 import "./ChipInput.styles.css";
 import ChipInputProps from "./ChipInput.type";
-import { checkEmailExist, validateEmail } from "../../utils";
+import { extractEmails, uniqueEmails, validateEmail } from "../../utils";
 
 /**
  * Component for handling email input with chip functionality
@@ -14,80 +14,85 @@ const ChipInput = ({
   inputValue,
   inputRef,
   setInputValue,
+  contentWidth,
+  setContentWidth,
+  label,
   delimiters,
   onKeyDown,
+  onFocusChange,
 }: ChipInputProps) => {
-  const [contentWidth, setContentWidth] = useState<number>(0);
   const contentRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    if (contentRef.current) {
-      setContentWidth(contentRef.current.clientWidth);
-    }
-  }, [inputValue]);
+    if (contentRef.current) setContentWidth(contentRef.current.clientWidth);
+  }, [inputValue, setContentWidth]);
 
-  const handleInputKeyUp: KeyboardEventHandler<HTMLInputElement> = (event) => {
-    if ((delimiters as string[]).includes(event.key)) {
-      const trimmedEmail = inputValue.trim();
-      if (validateEmail(trimmedEmail)) {
-        if (!checkEmailExist(trimmedEmail, emails)) {
-          setEmails([...emails, trimmedEmail]);
-          setInputValue("");
-        }
-        if (inputRef.current) {
-          inputRef.current.value = "";
-        }
-      }
-    } else if (event.key === "Backspace" && inputValue.length === 0) {
-      setEmails(emails.slice(0, emails.length - 1));
-    } else {
-      setInputValue((event.target as HTMLInputElement).value);
-    }
+  /** Add the emails in `text` that are new. Returns false when it holds no email at all. */
+  const addEmails = (text: string, getInputValue: (rest: string) => string) => {
+    const { found, rest } = extractEmails(text);
+    if (found.length === 0) return false;
+
+    const added = uniqueEmails(found, emails);
+    if (added.length > 0) setEmails([...emails, ...added]);
+    setInputValue(getInputValue(rest));
+    return true;
   };
 
-  const handleInputBlur = () => {
-    if (validateEmail(inputValue)) {
-      if (!checkEmailExist(inputValue, emails)) {
-        setEmails([...emails, inputValue]);
-        setInputValue("");
-      }
-      if (inputRef.current) {
-        inputRef.current.value = "";
-      }
-    }
+  // Delimiters that are characters are read from the text and not from key events: on-screen keyboards
+  // do not report the key, and when typing fast the events of two keys overlap.
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const { value } = event.target;
+    const end = delimiters
+      .filter((delimiter) => delimiter.length === 1)
+      .reduce((last, delimiter) => Math.max(last, value.lastIndexOf(delimiter) + 1), 0);
+
+    // The text after the last delimiter is still being typed.
+    const unfinished = value.slice(end);
+    const wasAdded = addEmails(value.slice(0, end), (rest) =>
+      [rest, unfinished].filter(Boolean).join(" ")
+    );
+    if (!wasAdded) setInputValue(value);
   };
 
-  const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
-    event.preventDefault();
-    const pastedText = event.clipboardData.getData("text");
-    const currentInputWithPaste = inputValue + pastedText;
-    // Try to handle the combined text as a complete email first
-    if (
-      validateEmail(currentInputWithPaste.trim()) &&
-      !checkEmailExist(currentInputWithPaste.trim(), emails)
-    ) {
-      setEmails([...emails, currentInputWithPaste.trim()]);
-      inputRef.current!.value = "";
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // The key belongs to an input method. Safari only tells by the key code 229.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+
+    onKeyDown(event);
+    if (event.defaultPrevented) return;
+
+    if (event.key === "Backspace") {
+      // Holding the key to clear the text must not go on with the chips.
+      if (!inputValue && emails.length > 0 && !event.repeat) setEmails(emails.slice(0, -1));
       return;
     }
 
-    // Then try to split by delimiters for multiple emails
-    const potentialEmails = pastedText.split(/[\s,;]+/);
+    if (event.key.length === 1 || !(delimiters as string[]).includes(event.key)) return;
+    const wasAdded = addEmails(inputValue, (rest) => rest);
+    // Enter would submit the form around the component before the text is added or corrected.
+    if (wasAdded || (event.key === "Enter" && inputValue.trim())) event.preventDefault();
+  };
 
-    const validEmails = potentialEmails
-      .map((email) => email.trim())
-      .filter(
-        (email) =>
-          email && validateEmail(email) && !checkEmailExist(email, emails)
-      );
+  const handleBlur = () => {
+    addEmails(inputValue, (rest) => rest);
+    onFocusChange(false);
+  };
 
-    if (validEmails.length > 0) {
-      setEmails([...emails, ...validEmails]);
-      setInputValue("");
-    } else {
-      // If no valid emails found, just append the pasted text to input
-      inputRef.current!.value = currentInputWithPaste;
-    }
+  const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    const before = inputValue.slice(0, selectionStart ?? inputValue.length);
+    const after = inputValue.slice(selectionEnd ?? inputValue.length);
+    const pasted = event.clipboardData.getData("text");
+
+    // The pasted text may complete the typed text. Otherwise the typed text stays in the input, together
+    // with everything pasted that is not an email, so that a mistyped address does not get lost.
+    const combined = before + pasted.trim() + after;
+    const wasAdded = validateEmail(combined.trim())
+      ? addEmails(combined, (rest) => rest)
+      : addEmails(pasted, (rest) => [before + after, rest].filter(Boolean).join(" "));
+
+    // Text without emails is inserted by the browser, at the caret.
+    if (wasAdded) event.preventDefault();
   };
 
   return (
@@ -101,12 +106,19 @@ const ChipInput = ({
         ref={inputRef}
         className="chip-input"
         type="text"
-        onKeyUp={handleInputKeyUp}
-        onKeyDown={onKeyDown}
-        onBlur={handleInputBlur}
+        inputMode="email"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        aria-label={label}
+        value={inputValue}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        onFocus={() => onFocusChange(true)}
+        onBlur={handleBlur}
         onPaste={handlePaste}
       />
-      <span ref={contentRef} className="chip-input-content">
+      <span ref={contentRef} className="chip-input-content" aria-hidden="true">
         {inputValue}
       </span>
     </div>

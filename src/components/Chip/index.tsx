@@ -5,7 +5,12 @@ const Chip = ({ content, className, deleteByIndex }: ChipProps) => {
   return (
     <span className={`chip ${className}`}>
       {content}
-      <span className="remove-chip-btn" onClick={deleteByIndex}>
+      <button
+        type="button"
+        className="remove-chip-btn"
+        aria-label={`Remove ${content}`}
+        onClick={deleteByIndex}
+      >
         <svg
           xmlns="http://www.w3.org/2000/svg"
           fill="none"
@@ -13,6 +18,7 @@ const Chip = ({ content, className, deleteByIndex }: ChipProps) => {
           strokeWidth={1.5}
           stroke="currentColor"
           style={{ width: "14px", height: "14px" }}
+          aria-hidden="true"
         >
           <path
             strokeLinecap="round"
@@ -20,7 +26,7 @@ const Chip = ({ content, className, deleteByIndex }: ChipProps) => {
             d="M6 18 18 6M6 6l12 12"
           />
         </svg>
-      </span>
+      </button>
     </span>
   );
 };

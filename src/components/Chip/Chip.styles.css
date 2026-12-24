@@ -10,6 +10,9 @@
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.3s;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .react-mail-chips > .chip:hover {
@@ -19,5 +22,12 @@
 .react-mail-chips > .chip > .remove-chip-btn {
   border: none;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }

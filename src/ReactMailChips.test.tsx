@@ -1,4 +1,4 @@
-import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -261,20 +261,14 @@ describe("paste", () => {
   });
 
   it("handles 20,000 emails quickly", () => {
-    const t = setup();
+    // setEmails does not render the chips, so that only the parsing is measured
+    const setEmails = vi.fn();
+    render(<ReactMailChips emails={[]} setEmails={setEmails} />);
     const text = Array.from({ length: 20000 }, (_, i) => `user${i % 19000}@x.com`).join(",");
-    const event = createEvent.paste(t.input, { clipboardData: { getData: () => text } });
     const start = performance.now();
-    t.onChange.mockImplementation(() => {
-      throw new Error("stop before rendering");
-    });
-    try {
-      fireEvent(t.input, event);
-    } catch {
-      // Only the parsing is measured
-    }
-    expect(t.onChange.mock.calls[0][0]).toHaveLength(19000);
+    fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { getData: () => text } });
     expect(performance.now() - start).toBeLessThan(300);
+    expect(setEmails.mock.calls[0][0]).toHaveLength(19000);
   });
 });
 
@@ -320,6 +314,23 @@ describe("suggestions", () => {
     expect(t.options()).toEqual([]);
     await t.user.type(t.input, "o");
     expect(t.options()).toEqual(["john@x.com"]);
+  });
+
+  it("a mouse that rests where the list opens does not pick a suggestion", async () => {
+    const t = setup({ recommendedEmails: ["a@x.com.vn"] });
+    await t.user.type(t.input, "a@x.com");
+    // Browsers send this when an element appears under the pointer
+    fireEvent.mouseOver(screen.getByText("a@x.com.vn"));
+    expect(t.selected()).toBeUndefined();
+    await t.user.keyboard("{Enter}");
+    expect(t.chips()).toEqual(["a@x.com"]);
+  });
+
+  it("moving the mouse over a suggestion selects it", async () => {
+    const t = setup({ recommendedEmails });
+    await t.user.type(t.input, "j");
+    fireEvent.mouseMove(screen.getByText("jane@x.com"));
+    expect(t.selected()).toBe("jane@x.com");
   });
 
   it("Enter adds a typed email while suggestions are open", async () => {

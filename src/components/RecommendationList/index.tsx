@@ -5,7 +5,7 @@ interface RecommendationListProps {
   recommendations: string[];
   selectedIndex: number;
   onSelect: (email: string) => void;
-  onMouseEnter: (index: number) => void;
+  onHover: (index: number) => void;
 }
 
 /**
@@ -15,7 +15,7 @@ const RecommendationList = ({
   recommendations,
   selectedIndex,
   onSelect,
-  onMouseEnter,
+  onHover,
 }: RecommendationListProps) => {
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -42,7 +42,9 @@ const RecommendationList = ({
             e.preventDefault();
             onSelect(email);
           }}
-          onMouseEnter={() => onMouseEnter(index)}
+          // Not onMouseEnter: it also fires when the list opens under a mouse that does not move, and
+          // Enter would then add this suggestion instead of the typed email.
+          onMouseMove={() => index !== selectedIndex && onHover(index)}
         >
           {email}
         </div>

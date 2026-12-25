@@ -15,6 +15,8 @@ A lightweight, customizable React component for managing email input as chips wi
 - [Usage](#usage)
 - [Props](#props)
 - [Examples](#examples)
+- [Behavior](#behavior)
+- [Security](#security)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -35,6 +37,8 @@ Or using yarn:
 ```sh
 yarn add react-mail-chips
 ```
+
+Works with React 18 and 19.
 
 ## Usage
 
@@ -124,10 +128,38 @@ const App = () => {
 | chipClassName           | `string?`                   | Additional class names for each chip.                  | `""`                |
 | inputContainerClassName | `string?`                   | Additional class names for the input container.        | `""`                |
 | placeholder             | `string?`                   | Placeholder text for the input field.                  | `""`                |
-| delimiters              | `string[]?`                 | An array of delimiters to separate emails.             | `["Enter",",",";"]` |
+| delimiters              | `Delimiter[]?`              | Keys and characters that end an email.                 | `["Enter",",",";"]` |
 | recommendedEmails       | `string[]?`                 | An array of email suggestions to display while typing. | `[]`                |
 
+`Delimiter` is one of `","`, `";"`, `" "`, `"Enter"`, `"End"`, `"Insert"`, `"ArrowLeft"`, `"ArrowUp"`, `"ArrowRight"` and `"ArrowDown"`. The types `ReactMailChipsProps` and `Delimiter` are exported:
+
+```ts
+import type { Delimiter, ReactMailChipsProps } from "react-mail-chips";
+```
+
+## Behavior
+
+- **Adding:** a delimiter, leaving the field or pasting adds every complete email. Text that is not an email stays in the field, so that it can be corrected.
+- **Pasting:** lists separated by spaces, line breaks, commas or semicolons are split into chips.
+- **Duplicates:** an email that is already in the list is not added again. Upper and lower case count as the same.
+- **Enter in a form:** Enter submits the form only when the field is empty.
+- **Removing:** click the × of a chip, press Enter or Space on it, or press Backspace in the empty field.
+- **Suggestions:** choose one with the arrow keys and Enter, or with the mouse. Escape closes the list.
+
+## Security
+
+- Emails are rendered as text, so markup in them does nothing.
+- The check only covers the form of an address, and only what is typed, pasted or picked. Values that you pass in `emails` and `recommendedEmails` are not checked, and requests can bypass the browser: check addresses again on your server before you send mail.
+- The styles are added in a `<style>` element. With a Content Security Policy, `style-src` has to allow `'unsafe-inline'`, or the component shows without its styles.
+
 ## Contributing
+
+```sh
+npm test           # unit tests
+npm run lint       # type check
+npm run build      # writes dist/
+npm run storybook
+```
 
 Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
 

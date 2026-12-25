@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { MouseEvent, useEffect, useRef, useState } from "react";
 import Chip from "../Chip";
 import ChipInput from "../ChipInput";
 import RecommendationList from "../RecommendationList";
 import { useKeyboardNavigation } from "../../hooks/useKeyboardNavigation";
 import "./ReactMailChips.styles.css";
 import ReactMailChipsProps from "./ReactMailChips.type";
-import { checkEmailExist } from "../../utils";
+import { checkEmailExist, uniqueEmails } from "../../utils";
 
 // Constants
 const MAX_RECOMMENDATIONS = 5;
@@ -34,76 +34,62 @@ const ReactMailChips = ({
   recommendedEmails = [],
 }: ReactMailChipsProps) => {
   const [inputValue, setInputValue] = useState<string>("");
+  const [contentWidth, setContentWidth] = useState<number>(0);
+  const [hasFocus, setHasFocus] = useState(false);
+  const [isDismissed, setIsDismissed] = useState(false);
   const [recommendationsPosition, setRecommendationsPosition] = useState<RecommendationPosition>(null);
   const chipInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [showRecommendations, setShowRecommendations] = useState(false);
-  const [filteredRecommendations, setFilteredRecommendations] = useState<string[]>([]);
+
+  const query = inputValue.trim().toLowerCase();
+  const filteredRecommendations = query
+    ? uniqueEmails(
+        (recommendedEmails ?? []).filter((email) => email.toLowerCase().includes(query)),
+        emails
+      ).slice(0, MAX_RECOMMENDATIONS)
+    : [];
+  const showRecommendations = hasFocus && !isDismissed && filteredRecommendations.length > 0;
 
   const { selectedIndex, setSelectedIndex, handleKeyDown } = useKeyboardNavigation({
     showRecommendations,
     filteredRecommendations,
     onSelect: selectRecommendation,
     onClose: () => {
-      setShowRecommendations(false);
+      setIsDismissed(true);
       setSelectedIndex(-1);
     },
   });
 
-  const handleDeleteChipByIndex = useCallback((index: number) => {
-    setEmails(emails.filter((_, i) => i !== index));
-  }, [emails, setEmails]);
-
-  const updateRecommendationsPosition = useCallback(() => {
-    if (!chipInputRef.current || !inputValue || !recommendedEmails?.length) return;
-
-    const position = chipInputRef.current.getBoundingClientRect();
-    const containerRect = containerRef.current?.getBoundingClientRect();
-
-    if (position && containerRect) {
-      setRecommendationsPosition({
-        left: position.left - containerRect.left + RECOMMENDATIONS_OFFSET.LEFT,
-        top: position.top - containerRect.top + RECOMMENDATIONS_OFFSET.TOP,
-      });
-    } else {
-      setRecommendationsPosition(position);
-    }
-  }, [inputValue, recommendedEmails]);
-
-  const updateFilteredRecommendations = useCallback(() => {
-    if (!inputValue || !recommendedEmails?.length) {
-      setShowRecommendations(false);
-      return;
-    }
-
-    const filtered = recommendedEmails
-      .filter(
-        (email) =>
-          email.toLowerCase().includes(inputValue.toLowerCase()) &&
-          !checkEmailExist(email, emails)
-      )
-      .slice(0, MAX_RECOMMENDATIONS);
-
-    setFilteredRecommendations(filtered);
-    setShowRecommendations(filtered.length > 0);
-    setSelectedIndex(-1);
-  }, [inputValue, recommendedEmails, emails, setSelectedIndex]);
-
+  // Runs after every render, because the text, the chips and the width of the page all move the input.
   useEffect(() => {
-    updateRecommendationsPosition();
-    updateFilteredRecommendations();
-  }, [updateRecommendationsPosition, updateFilteredRecommendations]);
+    if (!showRecommendations || !chipInputRef.current || !containerRef.current) return;
+
+    const input = chipInputRef.current.getBoundingClientRect();
+    const container = containerRef.current.getBoundingClientRect();
+    const left = input.left - container.left + RECOMMENDATIONS_OFFSET.LEFT;
+    const top = input.top - container.top + RECOMMENDATIONS_OFFSET.TOP;
+    setRecommendationsPosition((prev) =>
+      prev && prev.left === left && prev.top === top ? prev : { left, top }
+    );
+  });
+
+  function changeInputValue(value: string) {
+    setInputValue(value);
+    setIsDismissed(false);
+    setSelectedIndex(-1);
+  }
 
   function selectRecommendation(email: string) {
     if (!email || checkEmailExist(email, emails)) return;
 
     setEmails([...emails, email]);
-    setInputValue("");
-    if (chipInputRef.current) {
-      chipInputRef.current.value = "";
-    }
-    setShowRecommendations(false);
-    setSelectedIndex(-1);
+    changeInputValue("");
+  }
+
+  function deleteChip(event: MouseEvent<HTMLButtonElement>, index: number) {
+    setEmails(emails.filter((_, i) => i !== index));
+    // The button is gone. After a key press (detail 0), let the user go on from the input.
+    if (event.detail === 0) chipInputRef.current?.focus();
   }
 
   const isPlaceHolderVisible =
@@ -112,17 +98,15 @@ const ReactMailChips = ({
   return (
     <div className={`react-mail-chips ${className}`} ref={containerRef}>
       {isPlaceHolderVisible && (
-        <span className="placeholder">{placeholder}</span>
+        <span className="placeholder" aria-hidden="true">{placeholder}</span>
       )}
       {emails.map((email, index) => (
         <Chip
-          key={email}
+          // `emails` comes from outside and may hold duplicates
+          key={`${email} ${index}`}
           content={email}
           className={chipClassName}
-          deleteByIndex={(e) => {
-            e.preventDefault();
-            handleDeleteChipByIndex(index);
-          }}
+          deleteByIndex={(event) => deleteChip(event, index)}
         />
       ))}
       {showRecommendations && recommendationsPosition && (
@@ -137,7 +121,7 @@ const ReactMailChips = ({
             recommendations={filteredRecommendations}
             selectedIndex={selectedIndex}
             onSelect={selectRecommendation}
-            onMouseEnter={setSelectedIndex}
+            onHover={setSelectedIndex}
           />
         </div>
       )}
@@ -146,10 +130,14 @@ const ReactMailChips = ({
         setEmails={setEmails}
         inputValue={inputValue}
         inputRef={chipInputRef}
-        setInputValue={setInputValue}
+        setInputValue={changeInputValue}
+        contentWidth={contentWidth}
+        setContentWidth={setContentWidth}
+        label={placeholder || "Email addresses"}
         inputContainerClassName={inputContainerClassName}
         delimiters={delimiters}
         onKeyDown={handleKeyDown}
+        onFocusChange={setHasFocus}
       />
     </div>
   );
